@@ -1,0 +1,20 @@
+# Build output
+target/
+*.class
+*.log
+
+# Crawler output written by the sample configs
+crawlResults.json
+profileData.txt
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+__MACOSX/

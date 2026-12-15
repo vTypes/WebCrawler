@@ -107,33 +107,45 @@ final class ParallelWebCrawler implements WebCrawler {
       List<CrawlTask> subtasks = new ArrayList<>();
 
       for (String url : urls) {
-        if (visitedUrls.contains(url) || ignoredUrls.stream().anyMatch(p -> p.matcher(url).matches())) {
+        // Check if the URL should be ignored first
+        if (ignoredUrls.stream().anyMatch(p -> p.matcher(url).matches())) {
+          System.out.println("Skipping URL due to ignored pattern: " + url);
           continue;
         }
 
-        synchronized (visitedUrls) {
-          visitedUrls.add(url);
+        // Check if the URL was already visited and add if not
+        if (!visitedUrls.add(url)) {
+          continue;
         }
 
-        // Parse the page
+        // Check the deadline before parsing
+        if (clock.instant().isAfter(deadline)) {
+          return;
+        }
+
+        // Proceed with parsing and crawling
         PageParser.Result result;
         try {
           result = parserFactory.get(url).parse();
 
-          // If it's a deadend or error page, log and return without adding word counts
+          // Handle dead-end or error pages
           if (isDeadEndPage(result)) {
             System.out.println("Skipping dead-end or invalid page: " + url);
             continue;
           }
 
-          // Update word counts (thread-safe)
+          // Merge word counts
           result.getWordCounts().forEach((word, count) ->
                   wordCounts.merge(word, count, Integer::sum)
           );
 
-          // Create new subtasks for links found
+          // Create a task for each found link
           if (!result.getLinks().isEmpty()) {
-            subtasks.add(new CrawlTask(result.getLinks(), deadline, depth - 1, wordCounts, visitedUrls));
+            for (String link : result.getLinks()) {
+              if (clock.instant().isBefore(deadline)) {
+                subtasks.add(new CrawlTask(List.of(link), deadline, depth - 1, wordCounts, visitedUrls));
+              }
+            }
           }
         } catch (Exception e) {
           System.err.println("Failed to parse page: " + url);

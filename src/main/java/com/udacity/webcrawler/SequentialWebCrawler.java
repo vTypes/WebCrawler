@@ -71,25 +71,25 @@ final class SequentialWebCrawler implements WebCrawler {
                              Map<String, Integer> counts,
                              Set<String> visitedUrls) {
     if (depth == 0 || clock.instant().isAfter(deadline)) return;
+
+    // Check if the URL is already visited or should be ignored
     if (visitedUrls.contains(url)) return;
 
     for (Pattern pattern : ignoredUrls) {
       if (pattern.matcher(url).matches()) {
         System.out.println("Skipping URL due to ignored pattern: " + url);
-        return;
+        return;  // Exit without marking this URL as visited
       }
     }
-    if (visitedUrls.contains(url)) {
-      System.out.println("Crawling URL: " + url);
-      return;
-    }
+
+    // Mark the URL as visited
     visitedUrls.add(url);
 
     try {
-      // Parse the page and handle potential exceptions
+      // Parse the page
       PageParser.Result result = parserFactory.get(url).parse();
 
-      // If it's a deadend or error page, log and return without adding word counts
+      // If the page is a dead end or error, skip adding word counts
       if (isDeadEndPage(result)) {
         System.out.println("Skipping dead-end or invalid page: " + url);
         return;
@@ -100,12 +100,12 @@ final class SequentialWebCrawler implements WebCrawler {
               counts.merge(word, count, Integer::sum)
       );
 
-      // Recursively crawl links found in the page
+      // Recursively crawl the links found on the page
       for (String link : result.getLinks()) {
         crawlInternal(link, deadline, depth - 1, counts, visitedUrls);
       }
     } catch (Exception e) {
-      // Log parsing failure and continue
+      // Handle parsing failure
       System.err.println("Failed to parse page: " + url);
     }
   }
