@@ -1,14 +1,15 @@
-# Parallel Web Crawler
+# Parallel Web Crawler: Multithreaded Java Crawler and Profiler
 
 [![CI](https://github.com/vTypes/WebCrawler/actions/workflows/ci.yml/badge.svg)](https://github.com/vTypes/WebCrawler/actions/workflows/ci.yml)
 ![Java](https://img.shields.io/badge/Java-17-007396?logo=openjdk&logoColor=white)
 ![Maven](https://img.shields.io/badge/Build-Maven-C71A36?logo=apachemaven&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-38%20passing-brightgreen)
+![License: Udacity](https://img.shields.io/badge/License-Udacity%20educational-lightgrey.svg)
 
 A multithreaded web crawler that follows links from a set of start pages, counts the most
-popular words it finds, and profiles its own performance. It turns a slow single‑threaded
-crawler into a parallel one built on Java's `ForkJoinPool`, and measures the difference with
-a custom, annotation‑driven method profiler.
+popular words it finds, and profiles its own performance. A slow **sequential crawler** is
+replaced by a **parallel crawler** built on Java's `ForkJoinPool`, and a custom
+**annotation-driven profiler** measures the difference.
 
 > Project 2 of the **Cognizant Java Full Stack Developer Nanodegree** (Udacity).
 > See [Credentials](#credentials).
@@ -17,32 +18,18 @@ a custom, annotation‑driven method profiler.
 
 ## Table of contents
 
-- [Highlights](#highlights)
+- [Architecture](#architecture)
 - [Tech stack](#tech-stack)
-- [How it works](#how-it-works)
+- [Features](#features)
 - [Getting started](#getting-started)
-- [Configuration](#configuration)
+- [Configuration reference](#configuration-reference)
 - [Testing](#testing)
 - [Project structure](#project-structure)
 - [What I built](#what-i-built)
 - [Credentials](#credentials)
 - [License](#license)
 
-## Highlights
-
-- **Parallel crawling** with `ForkJoinPool` and a recursive `RecursiveAction` task per page
-- **Thread-safe state** with `ConcurrentHashMap` word counts and a concurrent visited-URL set, so no page is crawled twice
-- **Deadline and depth limits** checked before every fetch, so a crawl always finishes on time
-- **Functional word ranking** using only the Stream API: by count, then word length, then alphabetically
-- **Custom profiler** built with Java reflection and dynamic proxies that times any method annotated with `@Profiled`
-- **Dependency injection** with Google Guice, choosing the sequential or parallel crawler from the config
-- **JSON I/O** with Jackson for reading configuration and writing results
-
-## Tech stack
-
-Java 17 · Maven · Google Guice · Jackson · jsoup · JUnit 5 · Google Truth · GitHub Actions
-
-## How it works
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -61,14 +48,38 @@ flowchart LR
     profiler --> prof[/"profile data"/]
 ```
 
-1. `WebCrawlerMain` loads the JSON configuration and builds the object graph with Guice.
-2. The crawler starts one `CrawlTask` per start page. Each task checks the deadline, depth,
-   ignored‑URL patterns and the visited set, parses the page, merges its word counts, then
-   forks a sub‑task for every link it found.
-3. When the pool finishes, `WordCounts.sort` keeps the top *N* words and the result is written
-   as JSON to a file or to standard output.
-4. The profiler wraps the crawler in a dynamic proxy and records how long each `@Profiled`
-   method took, per thread, then appends a report to the profile output file.
+| Component | Responsibility |
+|---|---|
+| `WebCrawlerMain` | Entry point: loads the config, builds the object graph with Guice, writes results and profile data |
+| `ParallelWebCrawler` | Crawls with a `ForkJoinPool`, one recursive `CrawlTask` per page |
+| `SequentialWebCrawler` | Single-threaded baseline, chosen when `parallelism` is 1 |
+| `PageParser` | Downloads and parses HTML with jsoup, returning word counts and links |
+| `WordCounts` | Ranks the top *N* words using only the Stream API |
+| `Profiler` | Wraps objects in dynamic proxies and times every `@Profiled` method |
+
+Each `CrawlTask` checks the deadline, the depth limit, the ignored-URL patterns and the
+visited set before it fetches a page. It then merges that page's word counts into a shared
+`ConcurrentHashMap` and forks a sub-task for every link it found. When the pool finishes,
+the top words are written as JSON to a file or to standard output.
+
+## Tech stack
+
+- **Language:** Java 17
+- **Concurrency:** `ForkJoinPool`, `RecursiveAction`, `ConcurrentHashMap`
+- **Libraries:** Google Guice (dependency injection), Jackson (JSON), jsoup (HTML parsing)
+- **Reflection:** `java.lang.reflect.Proxy`, custom `@Profiled` annotation
+- **Testing:** JUnit 5, Google Truth
+- **Build and CI:** Maven, GitHub Actions
+
+## Features
+
+- Parallel crawling with a recursive `ForkJoinPool` task per page
+- Thread-safe shared state, so no page is crawled twice
+- Deadline and depth limits checked before every fetch, so a crawl always finishes on time
+- Word ranking by count, then word length, then alphabetically, using only streams and lambdas
+- Regex filters for URLs to skip and words to ignore
+- A reusable method profiler built on dynamic proxies
+- The sequential or parallel crawler is picked from the config with Guice
 
 ## Getting started
 
@@ -77,24 +88,28 @@ flowchart LR
 - JDK 17 or newer
 - Maven 3.6+
 
-### Build and run
+### Build and test
 
 ```bash
 git clone https://github.com/vTypes/WebCrawler.git
 cd WebCrawler
-mvn clean package
+mvn clean verify          # compiles, runs all 38 tests and builds the JAR
+```
+
+### Run the crawler
+
+```bash
 java -jar target/udacity-webcrawler-1.0.jar src/main/config/sample_config.json
 ```
 
-`mvn package` builds a single runnable JAR with all dependencies included.
-
-The result is a JSON object with the top words and the number of pages visited:
+`mvn package` builds a single runnable JAR with all dependencies included. The result is a
+JSON object with the top words and the number of pages visited:
 
 ```json
 {"wordCounts":{"<word>":<count>, ...},"urlsVisited":<pages>}
 ```
 
-## Configuration
+## Configuration reference
 
 The crawler is driven entirely by a JSON file:
 
@@ -127,38 +142,44 @@ The crawler is driven entirely by a JSON file:
 ## Testing
 
 ```bash
-mvn test
+mvn clean verify
 ```
 
-38 tests cover both crawler implementations against local HTML fixtures in
-[`src/test/data`](src/test/data), including dead ends and infinite link loops, plus the
-configuration loader, result writer, page parser, word ranking and profiler. The same suite
-runs on every push and pull request in [GitHub Actions](.github/workflows/ci.yml).
+| Area | Tests |
+|---|---|
+| Crawlers (`WebCrawlerTest`, `SequentialWebCrawlerTest`, `ParallelWebCrawlerTest`) | 24 tests run both crawlers against local HTML fixtures, including dead ends and infinite link loops |
+| Profiler (`ProfilerImplTest`) | 7 tests for proxy behaviour, timing and report output |
+| JSON (`ConfigurationLoaderTest`, `CrawlResultWriterTest`) | 3 tests for reading configs and writing results |
+| Parsing and ranking (`PageParserImplTest`, `WordCountsTest`) | 4 tests for HTML parsing and word ordering |
+
+Every push and pull request runs the same command on JDK 17 in [GitHub Actions](.github/workflows/ci.yml).
 
 ## Project structure
 
 ```
-src/
-├── main/
-│   ├── config/                      # sample crawler configurations
-│   └── java/com/udacity/webcrawler/
-│       ├── ParallelWebCrawler.java  # ForkJoinPool implementation
-│       ├── SequentialWebCrawler.java
-│       ├── WordCounts.java          # Stream API ranking
-│       ├── json/                    # config loading and result writing (Jackson)
-│       ├── main/                    # WebCrawlerMain entry point
-│       ├── parser/                  # HTML parsing with jsoup
-│       └── profiler/                # @Profiled annotation, dynamic proxy, reporting
-└── test/
-    ├── data/                        # HTML fixtures
-    └── java/                        # JUnit 5 + Truth tests
+WebCrawler/
+├── pom.xml                          # Maven build; packages a runnable JAR with dependencies
+└── src/
+    ├── main/
+    │   ├── config/                  # sample crawler configurations
+    │   └── java/com/udacity/webcrawler/
+    │       ├── ParallelWebCrawler.java   # ForkJoinPool implementation
+    │       ├── SequentialWebCrawler.java
+    │       ├── WordCounts.java      # Stream API ranking
+    │       ├── json/                # config loading and result writing (Jackson)
+    │       ├── main/                # WebCrawlerMain entry point
+    │       ├── parser/              # HTML parsing with jsoup
+    │       └── profiler/            # @Profiled annotation, dynamic proxy, reporting
+    └── test/
+        ├── data/                    # HTML fixtures
+        └── java/                    # JUnit 5 + Truth tests
 ```
 
 ## What I built
 
 Udacity provided the sequential crawler, the HTML parser interfaces and the test suite. My work:
 
-- Wrote `ParallelWebCrawler`, a `ForkJoinPool` crawler with recursive tasks and thread‑safe shared state
+- Wrote `ParallelWebCrawler`, a `ForkJoinPool` crawler with recursive tasks and thread-safe shared state
 - Rewrote `WordCounts.sort` using only streams, lambdas and method references
 - Implemented `ConfigurationLoader` and `CrawlResultWriter` with Jackson
 - Built the profiler: `ProfilerImpl` creates dynamic proxies and `ProfilingMethodInterceptor`
