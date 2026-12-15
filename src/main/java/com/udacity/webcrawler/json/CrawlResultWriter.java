@@ -29,11 +29,10 @@ public final class CrawlResultWriter {
    * @param path the file path where the crawl result data should be written.
    */
   public void write(Path path) throws IOException {
-    // This is here to get rid of the unused variable warning.
     Objects.requireNonNull(path);
-    // TODO: Fill in this method.
     try (Writer writer = Files.newBufferedWriter(path)) {
       write(writer);
+      writer.flush(); // Flush to ensure everything is written before the writer is closed.
     }
   }
 
@@ -43,9 +42,7 @@ public final class CrawlResultWriter {
    * @param writer the destination where the crawl result data should be written.
    */
   public void write(Writer writer) {
-    // This is here to get rid of the unused variable warning.
     Objects.requireNonNull(writer);
-    // TODO: Fill in this method.
 
     try {
       ObjectMapper objectMapper = new ObjectMapper();
@@ -55,6 +52,8 @@ public final class CrawlResultWriter {
 
       // Serialize the CrawlResult object to JSON and write to the writer
       objectMapper.writeValue(writer, result);
+
+      writer.flush();  // Flush to ensure everything is properly written to the stream
     } catch (IOException e) {
       throw new RuntimeException("Failed to write the crawl result to JSON", e);
     }

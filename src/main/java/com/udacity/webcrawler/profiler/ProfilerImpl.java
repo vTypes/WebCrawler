@@ -42,6 +42,7 @@ final class ProfilerImpl implements Profiler {
   }
 
   @Override
+  @SuppressWarnings("unchecked")
   public <T> T wrap(Class<T> klass, T delegate) {
     Objects.requireNonNull(klass);
     if (!containsProfiledMethod(klass)) {
@@ -59,6 +60,9 @@ final class ProfilerImpl implements Profiler {
               } catch (InvocationTargetException e) {
                 // Re-throw the original exception (cause) thrown by the method
                 throw e.getCause();
+              } catch (IllegalAccessException e) {
+                // Wrap IllegalAccessException in a RuntimeException
+                throw new RuntimeException("Illegal access to method: " + method.getName(), e);
               } finally {
                 // After method execution or exception, record the profiling data
                 Instant endTime = clock.instant();
@@ -83,9 +87,12 @@ final class ProfilerImpl implements Profiler {
 
   @Override
   public void writeData(Writer writer) throws IOException {
+    writer.write(System.lineSeparator());  // Add this to start a new line before "Run at"
     writer.write("Run at " + RFC_1123_DATE_TIME.format(startTime));
     writer.write(System.lineSeparator());
     state.write(writer);
     writer.write(System.lineSeparator());
+
+    writer.flush();  // Ensure to flush the writer to output the data
   }
 }
